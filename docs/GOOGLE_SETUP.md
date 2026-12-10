@@ -10,8 +10,10 @@ on each device.
 ## 1. Host the app on HTTPS
 
 Google sign-in only works from `https://` sites (or `http://localhost` for testing).
-The simplest option is GitHub Pages: in the repo, go to **Settings → Pages → Build and
-deployment**, choose *Deploy from a branch*, pick your branch and `/ (root)`, and save.
+The simplest option is GitHub Pages. The repo already has a workflow
+(`.github/workflows/pages.yml`) that runs the tests and publishes the site on every push to
+`main`. Turn it on once: in the repo, go to **Settings → Pages → Build and deployment**, set
+**Source** to *GitHub Actions*, then re-run the workflow from the **Actions** tab (or push to `main`).
 Your site will be at `https://<your-username>.github.io/<repo-name>/`.
 
 ## 2. Create the Google client ID (about 5 minutes)
