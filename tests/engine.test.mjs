@@ -172,3 +172,37 @@ test('coach answers with plan numbers and handles unknown questions', () => {
   const u = answer('what is the capital of France', plan, ctx);
   assert.equal(u.topics.length, 0);
 });
+
+// ---------------------------------------------------------------- cloud merge
+import { mergeSnapshots } from '../js/cloud.js';
+
+test('cloud merge combines weigh-ins and keeps the newest profile', () => {
+  const local = {
+    updatedAt: '2026-12-10T10:00:00Z', profile: { weightKg: 80 },
+    log: [{ date: '2026-12-01', weightKg: 81 }, { date: '2026-12-03', weightKg: 80.5, editedAt: '2026-12-03T08:00:00Z' }],
+  };
+  const remote = {
+    updatedAt: '2026-12-09T10:00:00Z', profile: { weightKg: 82 },
+    log: [{ date: '2026-12-02', weightKg: 80.8 }, { date: '2026-12-03', weightKg: 79, editedAt: '2026-12-02T08:00:00Z' }],
+  };
+  const m = mergeSnapshots(local, remote);
+  assert.equal(m.profile.weightKg, 80, 'newer snapshot profile wins');
+  assert.deepEqual(m.log.map((e) => e.date), ['2026-12-01', '2026-12-02', '2026-12-03']);
+  assert.equal(m.log[2].weightKg, 80.5, 'most recently edited entry wins');
+  assert.equal(m.updatedAt, '2026-12-10T10:00:00.000Z');
+});
+
+test('cloud merge respects deletions made after an entry was saved', () => {
+  const local = { updatedAt: '2026-12-10T10:00:00Z', log: [], deleted: { '2026-12-02': '2026-12-10T09:00:00Z' } };
+  const remote = { updatedAt: '2026-12-09T10:00:00Z', log: [{ date: '2026-12-02', weightKg: 80, editedAt: '2026-12-02T07:00:00Z' }] };
+  assert.equal(mergeSnapshots(local, remote).log.length, 0);
+  // Re-adding the date after the delete brings it back.
+  const readd = { updatedAt: '2026-12-11T10:00:00Z', log: [{ date: '2026-12-02', weightKg: 79, editedAt: '2026-12-11T07:00:00Z' }] };
+  assert.equal(mergeSnapshots(readd, local).log.length, 1);
+});
+
+test('cloud merge with one side missing returns the other', () => {
+  const s = { updatedAt: '2026-12-10T10:00:00Z', log: [] };
+  assert.equal(mergeSnapshots(null, s), s);
+  assert.equal(mergeSnapshots(s, null), s);
+});

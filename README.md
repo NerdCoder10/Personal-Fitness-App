@@ -6,15 +6,20 @@ your body weight and body fat week by week. It also gives you calories,
 macros, meal plans, a training programme and a progress tracker that learns
 your real metabolism from your weigh-ins.
 
-Everything runs in the browser: there are no accounts or servers, and no data
-leaves the device. It works on phones and desktops, in metric or imperial
-units, and in light or dark mode.
+New users answer **10 quick questions**, one per screen with big tap targets,
+and get their full plan. A detailed form is still available for editing.
+
+Data is saved in the browser. With **Sign in with Google** it is also saved to
+the user's own Google account (a private app folder in their Google Drive), so
+it follows them to any device. There is still no server or database to run;
+see [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md) to turn it on. The app works
+on phones and desktops, in metric or imperial units, and in light or dark mode.
 
 ## What it does
 
 | Tab | What you get |
 |---|---|
-| **1 · You** | A short form covering sex, age, height, weight, activity, training and goal. Body fat comes from a tape measure, a visual description, a known value, or an automatic estimate. |
+| **1 · You** | A 10-step quick quiz (sex, age, height and weight, body shape or tape measurements, activity, lifting experience, training days and equipment, goal, pace, food preferences), or the full form. |
 | **2 · Analysis** | Body fat %, lean and fat mass, BMI, FFMI (muscle index), resting metabolism, maintenance calories, waist-to-height risk, natural muscle potential, health flags, and a recommended approach (cut, lean bulk, recomp or maintain) with the reasoning. |
 | **3 · Plan & forecast** | A day-by-day simulation of your weight, body fat, fat mass and lean mass over the next year, with phases (fat loss, diet breaks, reverse, lean bulk, mini-cut), predicted finish date, milestones, and a Steady / Balanced / Fastest comparison showing time to goal vs muscle kept. Also a "what if" slider for any calorie intake. |
 | **4 · Food** | Calories, protein, carbs, fat, fibre and water. A 7-day meal plan with portions solved to hit your macros, for omnivore, pescatarian, vegetarian or vegan diets with allergen exclusions. Includes a shopping list, the best foods for your goal, and the calorie schedule for each phase. |
@@ -62,6 +67,10 @@ The tests (Node 18+, `node:test`) cover the formulas, simulator energy balance, 
 index.html            app shell and profile form
 css/styles.css        styles (light/dark, mobile, print)
 js/app.js             UI controller for all tabs
+js/config.js          site settings (Google client ID)
+js/cloud.js           Google sign-in and Drive app-data sync (merge logic is unit-tested)
+js/ui/wizard.js       quick-start questionnaire
+docs/GOOGLE_SETUP.md  how to turn on Google sign-in
 js/ui/                DOM helper and SVG chart component
 js/engine/            pure calculation engine (no DOM)
   bodycomp.js         body-fat, BMR/TDEE, FFMI, health flags

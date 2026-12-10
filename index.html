@@ -16,6 +16,8 @@
     <div class="bar">
       <div class="brand"><span class="logo" aria-hidden="true">▲</span> Physique AI <span class="muted small name-long">· body analysis &amp; planner</span></div>
       <div class="toolbar">
+        <span class="sync small muted" id="syncStatus" aria-live="polite"></span>
+        <button class="btn small" id="accountBtn" type="button" hidden></button>
         <button class="icon" id="unitsToggle" type="button" title="Switch units" aria-label="Switch units">kg</button>
         <button class="icon" id="themeToggle" type="button" title="Switch light / dark mode" aria-label="Switch light or dark mode">◐</button>
         <button class="icon no-print" id="printBtn" type="button" title="Print or save your plan as PDF" aria-label="Print or save plan as PDF">⎙</button>
@@ -35,9 +37,13 @@
   <main id="main">
     <!-- ================= PROFILE ================= -->
     <section class="panel" id="profile" role="tabpanel" aria-labelledby="tab-profile">
-      <div class="card">
-        <h2>Tell me about you</h2>
-        <p class="muted">Takes about a minute. Everything stays on this device; nothing is uploaded.</p>
+      <div id="quizRoot"></div>
+      <div class="card" id="formCard">
+        <div class="actions" style="justify-content:space-between">
+          <h2 style="margin:0">Your details</h2>
+          <button class="btn small" type="button" id="quizBtn">Answer the quick questions instead</button>
+        </div>
+        <p class="muted" id="privacyNote">Change anything and press the button at the bottom to update your plan. Your data stays on this device unless you sign in with Google.</p>
         <form id="profileForm" novalidate>
           <fieldset>
             <legend>Basics</legend>
@@ -200,7 +206,7 @@
 
   <footer>
     <p><strong>Not medical advice.</strong> Predictions come from published energy-balance and body-composition models and are estimates: real results vary with adherence, sleep, stress, genetics and measurement error. If you are under 18, pregnant or breastfeeding, have a medical condition or take medication, or have a history of disordered eating, talk to a doctor or registered dietitian before changing your diet or training.</p>
-    <p class="no-print">Your data is stored only in this browser. <button class="btn small ghost" type="button" id="resetAll">Delete all my data</button></p>
+    <p class="no-print"><span id="storageNote">Your data is stored only in this browser.</span> <button class="btn small ghost" type="button" id="resetAll">Delete all my data</button></p>
   </footer>
 
   <script type="module" src="js/app.js"></script>

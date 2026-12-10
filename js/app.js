@@ -13,6 +13,8 @@ import { trainingPlan } from './engine/training.js';
 import { analyzeProgress, recommendAdjustment, toDay, fromDay, cleanEntries } from './engine/tracker.js';
 import { answer, SUGGESTED_QUESTIONS } from './engine/coach.js';
 import { CAL_FLOOR } from './engine/simulate.js';
+import { startWizard } from './ui/wizard.js';
+import { cloud, isConfigured, mergeSnapshots } from './cloud.js';
 
 // ------------------------------------------------------------------ state
 const KEY = 'physique-ai:v1';
@@ -20,6 +22,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const state = Object.assign({
   units: 'metric', theme: null, profile: null, planStart: null, seed: 1, mealDay: 0,
   log: [], chat: [], whatIfKcal: null, whatIfWeeks: 26,
+  updatedAt: null, deleted: {}, account: null,
 }, load());
 let plan = null;
 let paces = null;
@@ -29,13 +32,28 @@ let week = null;
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
-function save() {
+/** Everything worth keeping, as one object (saved locally and to the Google account). */
+function snapshot() {
+  return {
+    version: 1, updatedAt: state.updatedAt, units: state.units, theme: state.theme,
+    profile: state.profile, planStart: state.planStart, seed: state.seed, log: state.log,
+    deleted: state.deleted, chat: state.chat.slice(-40), whatIfWeeks: state.whatIfWeeks,
+  };
+}
+function persistLocal() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({
-      units: state.units, theme: state.theme, profile: state.profile, planStart: state.planStart,
-      seed: state.seed, log: state.log, chat: state.chat.slice(-40), whatIfWeeks: state.whatIfWeeks,
-    }));
+    localStorage.setItem(KEY, JSON.stringify({ ...snapshot(), account: state.account }));
   } catch { /* storage full or disabled: the app still works for this session */ }
+}
+let cloudTimer = null;
+function save() {
+  state.updatedAt = new Date().toISOString();
+  persistLocal();
+  if (cloud.user && cloud.status !== 'paused') {
+    clearTimeout(cloudTimer);
+    cloud.set('saving');
+    cloudTimer = setTimeout(() => cloud.save(snapshot()), 1500);
+  }
 }
 
 const $ = (sel) => document.querySelector(sel);
@@ -44,15 +62,17 @@ const U = () => state.units;
 const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 
 /** In-page dialog (native confirm/alert are blocked in embedded viewers). */
-function dialog({ title, text, ok = 'OK', cancel = null, extra = null }) {
+function dialog({ title, text, ok = 'OK', cancel = null, extra = null, buttons = null }) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
     const close = (v) => { wrap.remove(); prev?.focus?.(); resolve(v); };
-    const okBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => close(true) }, ok);
+    const list = buttons || [{ label: ok, value: true, primary: true }, ...(cancel ? [{ label: cancel, value: false }] : [])];
+    const btns = list.map((b) => h('button', { class: `btn${b.primary ? ' primary' : ''}`, type: 'button', onclick: () => close(b.value) }, b.label));
+    const okBtn = btns[0];
     const wrap = h('div', { class: 'modal-wrap', onkeydown: (e) => { if (e.key === 'Escape') close(false); } },
       h('div', { class: 'modal card', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
         h('h3', null, title), text ? h('p', null, text) : null, extra,
-        h('div', { class: 'actions' }, okBtn, cancel ? h('button', { class: 'btn', type: 'button', onclick: () => close(false) }, cancel) : null)));
+        h('div', { class: 'actions' }, btns)));
     document.body.appendChild(wrap);
     okBtn.focus();
   });
@@ -287,11 +307,182 @@ $('#demoBtn').addEventListener('click', () => {
 });
 
 $('#resetAll').addEventListener('click', async () => {
-  if (!await ask('Delete all your data?', 'This removes your profile, plan and every logged weigh-in from this browser.', 'Delete everything')) return;
+  const signedIn = !!cloud.user;
+  const choice = await dialog({
+    title: 'Delete your data?',
+    text: signedIn
+      ? 'Choose what to delete. Deleting from your Google account cannot be undone.'
+      : 'This removes your profile, plan and every logged weigh-in from this browser.',
+    buttons: signedIn
+      ? [{ label: 'This device only', value: 'local', primary: true }, { label: 'This device and my Google account', value: 'all' }, { label: 'Cancel', value: false }]
+      : [{ label: 'Delete everything', value: 'local', primary: true }, { label: 'Cancel', value: false }],
+  });
+  if (!choice) return;
+  if (choice === 'all') {
+    try { await cloud.deleteRemote(); } catch (err) { await dialog({ title: 'Could not delete from Google', text: err.message }); return; }
+  }
+  if (signedIn) cloud.signOut();
   localStorage.removeItem(KEY);
   location.hash = '';
   location.reload();
 });
+
+// ------------------------------------------------------------------ quick questions
+function showQuiz(show) {
+  $('#formCard').hidden = show;
+  const root = $('#quizRoot');
+  if (!show) { clear(root); return; }
+  startWizard(root, {
+    getUnits: U,
+    setUnits: (u) => { if (u !== U()) $('#unitsToggle').click(); },
+    onCancel: () => showQuiz(false),
+    onDone: (p) => {
+      state.profile = p;
+      state.planStart = today();
+      state.whatIfKcal = null;
+      fillForm(p);
+      save();
+      compute();
+      renderAll();
+      showQuiz(false);
+      selectTab('analysis');
+    },
+  });
+  root.append(h('p', { class: 'muted small', style: { textAlign: 'center' } }, 'Just looking around? ',
+    h('button', { class: 'btn small ghost', type: 'button', id: 'quizDemo', onclick: () => { showQuiz(false); $('#demoBtn').click(); } }, 'See it with example data')));
+  if (isConfigured() && !cloud.user && !framed) {
+    root.prepend(h('div', { class: 'card signin-hint' },
+      h('p', { style: { margin: 0 } }, 'Already used this app? ',
+        h('button', { class: 'btn small', type: 'button', onclick: () => signIn() }, googleMark(), ' Sign in with Google'),
+        ' to load your saved plan and progress.')));
+  }
+}
+$('#quizBtn').addEventListener('click', () => { showQuiz(true); window.scrollTo({ top: 0 }); });
+
+// ------------------------------------------------------------------ Google account
+function googleMark() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16'); svg.setAttribute('aria-hidden', 'true');
+  for (const [fill, d] of [
+    ['#EA4335', 'M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.9 6.2C12.4 13.6 17.7 9.5 24 9.5z'],
+    ['#4285F4', 'M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z'],
+    ['#FBBC05', 'M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.8l7.9-6.2z'],
+    ['#34A853', 'M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.2C6.6 42.6 14.6 48 24 48z'],
+  ]) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('fill', fill); path.setAttribute('d', d); svg.appendChild(path);
+  }
+  return svg;
+}
+
+function applySnapshot(snap) {
+  if (!snap) return;
+  for (const k of ['units', 'theme', 'profile', 'planStart', 'seed', 'log', 'deleted', 'chat', 'whatIfWeeks', 'updatedAt']) {
+    if (snap[k] !== undefined) state[k] = snap[k];
+  }
+  state.log = cleanEntries(state.log || []);
+  state.deleted = state.deleted || {};
+  applyTheme();
+  applyUnitsToForm();
+  if (state.profile) {
+    fillForm(state.profile);
+    try { compute(); } catch (err) { console.error(err); plan = null; }
+    showQuiz(false);
+  }
+  renderAll();
+}
+
+async function signIn(hint) {
+  try {
+    const remote = await cloud.signIn(hint);
+    const localHas = !!state.profile || state.log.length > 0;
+    const switching = state.account && state.account.email !== cloud.user.email;
+    let base = localHas ? snapshot() : null;
+    if (remote && localHas && (switching || !state.account)) {
+      const keep = await dialog({
+        title: `Welcome back, ${cloud.user.name.split(' ')[0]}`,
+        text: 'There is already saved data in your Google account. Do you want to add the data on this device to it, or use only what is saved in your account?',
+        buttons: [{ label: 'Use my account data', value: 'remote', primary: true }, { label: 'Combine both', value: 'merge' }],
+      });
+      if (keep === 'remote') base = null;
+    }
+    const merged = mergeSnapshots(base, remote);
+    state.account = { email: cloud.user.email, name: cloud.user.name };
+    if (merged) applySnapshot(merged);
+    persistLocal();
+    await cloud.save(snapshot());
+    renderAccount();
+    if (remote && state.profile) selectTab('analysis');
+  } catch (err) {
+    renderAccount();
+    if (!/closed/i.test(err.message)) dialog({ title: 'Could not sign in', text: err.message });
+  }
+}
+
+async function accountMenu() {
+  if (!cloud.user) {
+    if (state.account) return signIn(state.account.email);
+    return signIn();
+  }
+  if (cloud.status === 'paused') return signIn(cloud.user.email);
+  const status = { synced: 'All changes saved to your Google account.', saving: 'Saving…', paused: cloud.message || 'Sync is paused.', error: `Last save failed: ${cloud.message}` }[cloud.status] || '';
+  const choice = await dialog({
+    title: cloud.user.name,
+    text: `${cloud.user.email}. ${status}`,
+    extra: h('p', { class: 'muted small' }, 'Your plan and progress are saved privately in a hidden app folder in your own Google Drive, which only this app can open. Signing in on another phone or computer loads the same data.'),
+    buttons: [
+      { label: 'Save now', value: 'sync', primary: true },
+      { label: 'Sign out', value: 'out' },
+      { label: 'Close', value: false },
+    ],
+  });
+  if (choice === 'sync') { await cloud.save(snapshot()); }
+  if (choice === 'out') {
+    const clearDevice = await dialog({
+      title: 'Sign out',
+      text: 'Your data stays safe in your Google account. Do you also want to remove it from this device? (Recommended on shared or public computers.)',
+      buttons: [{ label: 'Sign out and clear this device', value: 'clear', primary: true }, { label: 'Sign out, keep on this device', value: 'keep' }, { label: 'Cancel', value: false }],
+    });
+    if (!clearDevice) return;
+    clearTimeout(cloudTimer);
+    cloud.signOut();
+    state.account = null;
+    if (clearDevice === 'clear') { localStorage.removeItem(KEY); location.hash = ''; location.reload(); return; }
+    persistLocal();
+    renderAccount();
+  }
+}
+
+function renderAccount() {
+  const btn = $('#accountBtn');
+  const st = $('#syncStatus');
+  const note = $('#storageNote');
+  if (!isConfigured() || framed) { btn.hidden = true; st.textContent = ''; return; }
+  btn.hidden = false;
+  clear(btn);
+  if (cloud.user) {
+    btn.append(h('span', { class: 'avatar', 'aria-hidden': 'true' }, (cloud.user.name || '?').trim()[0].toUpperCase()), h('span', { class: 'acct-name' }, cloud.user.name.split(' ')[0]));
+    btn.setAttribute('aria-label', `Account: ${cloud.user.email}`);
+    st.textContent = { synced: 'Saved ✓', saving: 'Saving…', paused: '', error: 'Not saved', connecting: 'Connecting…' }[cloud.status] || '';
+    if (cloud.status === 'paused') {
+      st.textContent = '';
+      st.append(h('button', { class: 'btn small', type: 'button', onclick: () => signIn(cloud.user.email) }, 'Resume sync'));
+    }
+    note.textContent = `Your data is saved on this device and in ${cloud.user.email}'s Google account.`;
+  } else if (state.account) {
+    btn.append(googleMark(), h('span', { class: 'acct-name' }, `Continue as ${state.account.name.split(' ')[0]}`));
+    btn.setAttribute('aria-label', `Continue as ${state.account.email} to sync your data`);
+    st.textContent = cloud.status === 'connecting' ? 'Connecting…' : '';
+    note.textContent = 'Your data is stored in this browser. Sign in to sync it with your Google account.';
+  } else {
+    btn.append(googleMark(), h('span', { class: 'acct-name' }, 'Sign in'));
+    btn.setAttribute('aria-label', 'Sign in with Google to save your data to your account');
+    st.textContent = cloud.status === 'connecting' ? 'Connecting…' : '';
+    note.textContent = 'Your data is stored only in this browser. Sign in with Google to save it to your account and use it on any device.';
+  }
+}
+cloud.on(renderAccount);
+$('#accountBtn').addEventListener('click', accountMenu);
 
 // ------------------------------------------------------------------ compute
 function compute() {
@@ -715,6 +906,8 @@ function renderTracker(el) {
     const entry = { date: fDate.value, weightKg: massIn(w, U()) };
     if (Number(fK.value) > 0) entry.kcal = Number(fK.value);
     if (Number(fWaist.value) > 0) entry.waistCm = lenIn(Number(fWaist.value), U());
+    entry.editedAt = new Date().toISOString();
+    delete state.deleted[entry.date];
     state.log = cleanEntries([...state.log, entry]);
     save();
     renderTracker(el);
@@ -779,7 +972,7 @@ function renderTracker(el) {
           h('td', { class: 'r' }, e.waistCm ? `${round(lenOut(e.waistCm, U()), 1)} ${lenUnit(U())}` : '–'),
           h('td', null, h('button', {
             class: 'btn small ghost no-print', type: 'button', 'aria-label': `Delete entry ${e.date}`,
-            onclick: () => { state.log = state.log.filter((x) => x.date !== e.date); save(); renderTracker(el); },
+            onclick: () => { state.log = state.log.filter((x) => x.date !== e.date); state.deleted[e.date] = new Date().toISOString(); save(); renderTracker(el); },
           }, '✕'))))))) : h('p', { class: 'muted' }, 'No entries yet.')));
 
   requestAnimationFrame(() => {
@@ -923,5 +1116,7 @@ if (state.profile) {
   try { compute(); } catch (err) { console.error(err); plan = null; }
 }
 renderAll();
+renderAccount();
+if (!state.profile) showQuiz(true);
 const initial = (location.hash || '').slice(1);
 selectTab(tabs.some((t) => t.getAttribute('aria-controls') === initial) ? initial : (plan ? 'analysis' : 'profile'));
