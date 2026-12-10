@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Physique AI: body analysis, fat loss and muscle gain planner</title>
+  <meta name="description" content="Analyse your body composition, get the fastest sensible plan to lose fat or build muscle, and see week-by-week predictions of your weight and body fat. Free, private, runs in your browser.">
+  <meta name="theme-color" content="#2370cd">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232370cd'/%3E%3Cpath d='M7 20l5-6 4 4 4-7 5 9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="app">
+    <div class="bar">
+      <div class="brand"><span class="logo" aria-hidden="true">▲</span> Physique AI <span class="muted small name-long">· body analysis &amp; planner</span></div>
+      <div class="toolbar">
+        <button class="icon" id="unitsToggle" type="button" title="Switch units" aria-label="Switch units">kg</button>
+        <button class="icon" id="themeToggle" type="button" title="Switch light / dark mode" aria-label="Switch light or dark mode">◐</button>
+        <button class="icon no-print" id="printBtn" type="button" title="Print or save your plan as PDF" aria-label="Print or save plan as PDF">⎙</button>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" id="tab-profile" aria-controls="profile" aria-selected="true">1 · You</button>
+      <button role="tab" id="tab-analysis" aria-controls="analysis" aria-selected="false" tabindex="-1">2 · Analysis</button>
+      <button role="tab" id="tab-plan" aria-controls="plan" aria-selected="false" tabindex="-1">3 · Plan &amp; forecast</button>
+      <button role="tab" id="tab-nutrition" aria-controls="nutrition" aria-selected="false" tabindex="-1">4 · Food</button>
+      <button role="tab" id="tab-training" aria-controls="training" aria-selected="false" tabindex="-1">5 · Training</button>
+      <button role="tab" id="tab-tracker" aria-controls="tracker" aria-selected="false" tabindex="-1">6 · Tracker</button>
+      <button role="tab" id="tab-coach" aria-controls="coach" aria-selected="false" tabindex="-1">7 · Ask the coach</button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- ================= PROFILE ================= -->
+    <section class="panel" id="profile" role="tabpanel" aria-labelledby="tab-profile">
+      <div class="card">
+        <h2>Tell me about you</h2>
+        <p class="muted">Takes about a minute. Everything stays on this device; nothing is uploaded.</p>
+        <form id="profileForm" novalidate>
+          <fieldset>
+            <legend>Basics</legend>
+            <div class="row">
+              <div>
+                <label id="lbl-sex">Sex</label>
+                <div class="choices" role="radiogroup" aria-labelledby="lbl-sex">
+                  <label class="choice"><input type="radio" name="sex" value="male" checked><span>Male</span></label>
+                  <label class="choice"><input type="radio" name="sex" value="female"><span>Female</span></label>
+                </div>
+                <div class="hint">Used for metabolism and body-fat equations.</div>
+              </div>
+              <div>
+                <label for="age">Age</label>
+                <input id="age" name="age" type="number" inputmode="numeric" min="13" max="100" required placeholder="e.g. 30">
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label for="heightCm" class="metric-only">Height (cm)</label>
+                <input id="heightCm" name="heightCm" class="metric-only" type="number" inputmode="decimal" min="120" max="230" placeholder="e.g. 178">
+                <label class="imperial-only" id="lbl-height-imp">Height</label>
+                <div class="inline imperial-only" role="group" aria-labelledby="lbl-height-imp">
+                  <input id="heightFt" name="heightFt" type="number" inputmode="numeric" min="4" max="7" placeholder="ft" aria-label="Feet">
+                  <input id="heightIn" name="heightIn" type="number" inputmode="decimal" min="0" max="11.9" step="0.5" placeholder="in" aria-label="Inches">
+                </div>
+              </div>
+              <div>
+                <label for="weight">Weight (<span class="mu">kg</span>)</label>
+                <input id="weight" name="weight" type="number" inputmode="decimal" step="0.1" min="30" max="350" required placeholder="e.g. 80">
+              </div>
+            </div>
+            <div>
+              <label for="activity">Daily activity (outside the gym too)</label>
+              <select id="activity" name="activity"></select>
+              <div class="hint" id="activityHint"></div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Body fat</legend>
+            <p class="hint" style="margin-top:0">Body fat makes every prediction more accurate. Pick whichever option you can do.</p>
+            <div class="choices stack" role="radiogroup" aria-label="How to estimate body fat">
+              <label class="choice"><input type="radio" name="bodyFatMethod" value="navy" checked><span>Tape measure <span class="desc">Neck and waist (plus hips for women). Recommended: takes 2 minutes.</span></span></label>
+              <label class="choice"><input type="radio" name="bodyFatMethod" value="visual"><span>Pick the description that looks like me <span class="desc">Quick and rough.</span></span></label>
+              <label class="choice"><input type="radio" name="bodyFatMethod" value="known"><span>I know my body fat % <span class="desc">From a DEXA scan, smart scale or calipers.</span></span></label>
+              <label class="choice"><input type="radio" name="bodyFatMethod" value="estimate"><span>I don't know: estimate it for me <span class="desc">Uses BMI, the least accurate option.</span></span></label>
+            </div>
+            <div class="row bf-navy" style="margin-top:0.9rem">
+              <div>
+                <label for="neck">Neck (<span class="lu">cm</span>)</label>
+                <input id="neck" name="neck" type="number" inputmode="decimal" step="0.1" placeholder="just below the Adam's apple">
+              </div>
+              <div>
+                <label for="waist">Waist (<span class="lu">cm</span>)</label>
+                <input id="waist" name="waist" type="number" inputmode="decimal" step="0.1" placeholder="men: at navel · women: narrowest point">
+              </div>
+              <div class="female-only">
+                <label for="hip">Hips (<span class="lu">cm</span>)</label>
+                <input id="hip" name="hip" type="number" inputmode="decimal" step="0.1" placeholder="widest point of the buttocks">
+              </div>
+            </div>
+            <p class="hint bf-navy">Measure on bare skin, relaxed, tape level and snug but not squeezing. Don't suck in.</p>
+            <div class="bf-visual" style="margin-top:0.9rem">
+              <label for="visualBf">Which sounds most like you?</label>
+              <select id="visualBf" name="visualBf"></select>
+            </div>
+            <div class="bf-known" style="margin-top:0.9rem">
+              <label for="bodyFat">Body fat (%)</label>
+              <input id="bodyFat" name="bodyFat" type="number" inputmode="decimal" step="0.1" min="3" max="60" placeholder="e.g. 18">
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Training</legend>
+            <div class="row">
+              <div>
+                <label for="experience">Lifting experience</label>
+                <select id="experience" name="experience"></select>
+              </div>
+              <div>
+                <label for="trainingDays">Days a week you can lift</label>
+                <select id="trainingDays" name="trainingDays">
+                  <option value="0">0: not yet</option><option value="2">2</option><option value="3" selected>3</option>
+                  <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+                </select>
+              </div>
+              <div>
+                <label for="equipment">Equipment</label>
+                <select id="equipment" name="equipment">
+                  <option value="gym">Full gym</option>
+                  <option value="home">Home: dumbbells (+ pull-up bar)</option>
+                  <option value="bodyweight">No equipment (bodyweight)</option>
+                </select>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Goal</legend>
+            <div class="row">
+              <div>
+                <label for="goal">What do you want?</label>
+                <select id="goal" name="goal"></select>
+                <div class="hint">"Let the AI decide" picks the best route for your body composition.</div>
+              </div>
+            </div>
+            <label id="lbl-pace">How fast?</label>
+            <div class="choices stack" role="radiogroup" aria-labelledby="lbl-pace" id="paceChoices"></div>
+            <details style="margin-top:0.9rem">
+              <summary>Optional: set a specific target</summary>
+              <div class="row">
+                <div>
+                  <label for="targetBodyFat">Target body fat (%)</label>
+                  <input id="targetBodyFat" name="targetBodyFat" type="number" inputmode="decimal" step="0.5" min="5" max="45" placeholder="leave blank for automatic">
+                </div>
+                <div>
+                  <label for="targetWeight">Target weight (<span class="mu">kg</span>)</label>
+                  <input id="targetWeight" name="targetWeight" type="number" inputmode="decimal" step="0.1" placeholder="leave blank for automatic">
+                </div>
+              </div>
+              <label class="check"><input type="checkbox" name="dietBreaks" checked> Include a 1-week diet break every 10 weeks of dieting (recommended)</label>
+            </details>
+          </fieldset>
+
+          <fieldset>
+            <legend>Food preferences</legend>
+            <div class="row">
+              <div>
+                <label for="diet">Diet</label>
+                <select id="diet" name="diet"></select>
+              </div>
+              <div>
+                <label for="mealsPerDay">Meals per day</label>
+                <select id="mealsPerDay" name="mealsPerDay">
+                  <option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option>
+                </select>
+              </div>
+            </div>
+            <label id="lbl-ex">Avoid (allergies or dislikes)</label>
+            <div id="exclusions" role="group" aria-labelledby="lbl-ex"></div>
+          </fieldset>
+
+          <div id="formErrors" aria-live="polite"></div>
+          <div class="actions">
+            <button class="btn primary" type="submit">Analyse me and build my plan →</button>
+            <button class="btn ghost" type="button" id="demoBtn">Try with example data</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="panel" id="analysis" role="tabpanel" aria-labelledby="tab-analysis" hidden></section>
+    <section class="panel" id="plan" role="tabpanel" aria-labelledby="tab-plan" hidden></section>
+    <section class="panel" id="nutrition" role="tabpanel" aria-labelledby="tab-nutrition" hidden></section>
+    <section class="panel" id="training" role="tabpanel" aria-labelledby="tab-training" hidden></section>
+    <section class="panel" id="tracker" role="tabpanel" aria-labelledby="tab-tracker" hidden></section>
+    <section class="panel" id="coach" role="tabpanel" aria-labelledby="tab-coach" hidden></section>
+  </main>
+
+  <footer>
+    <p><strong>Not medical advice.</strong> Predictions come from published energy-balance and body-composition models and are estimates: real results vary with adherence, sleep, stress, genetics and measurement error. If you are under 18, pregnant or breastfeeding, have a medical condition or take medication, or have a history of disordered eating, talk to a doctor or registered dietitian before changing your diet or training.</p>
+    <p class="no-print">Your data is stored only in this browser. <button class="btn small ghost" type="button" id="resetAll">Delete all my data</button></p>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
