@@ -1,0 +1,12 @@
+{
+  "name": "physique-ai",
+  "version": "1.0.0",
+  "description": "Body composition analysis, fat-loss / muscle-gain planner and weight prediction engine. Runs fully in the browser.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "python3 -m http.server 8080"
+  },
+  "license": "MIT"
+}
