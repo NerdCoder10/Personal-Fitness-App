@@ -290,3 +290,5 @@ label.btn { display: inline-flex; margin: 0; font-size: 0.88rem; }
   .tile { padding: 0.65rem 0.7rem; }
   .meal li { font-size: 0.92rem; }
 }
+.modal-wrap { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: grid; place-items: center; z-index: 50; padding: 1rem; }
+.modal { max-width: 520px; width: 100%; margin: 0; }

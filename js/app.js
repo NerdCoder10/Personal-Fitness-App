@@ -41,6 +41,23 @@ function save() {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 const U = () => state.units;
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+
+/** In-page dialog (native confirm/alert are blocked in embedded viewers). */
+function dialog({ title, text, ok = 'OK', cancel = null, extra = null }) {
+  return new Promise((resolve) => {
+    const prev = document.activeElement;
+    const close = (v) => { wrap.remove(); prev?.focus?.(); resolve(v); };
+    const okBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => close(true) }, ok);
+    const wrap = h('div', { class: 'modal-wrap', onkeydown: (e) => { if (e.key === 'Escape') close(false); } },
+      h('div', { class: 'modal card', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+        h('h3', null, title), text ? h('p', null, text) : null, extra,
+        h('div', { class: 'actions' }, okBtn, cancel ? h('button', { class: 'btn', type: 'button', onclick: () => close(false) }, cancel) : null)));
+    document.body.appendChild(wrap);
+    okBtn.focus();
+  });
+}
+const ask = (title, text, ok = 'Yes') => dialog({ title, text, ok, cancel: 'Cancel' });
 const kcalFmt = (x) => `${Math.round(x / 10) * 10}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const mass = (kg, d = 1) => fmtMass(kg, U(), d);
 const signed = (kg, d = 1) => `${kg >= 0 ? '+' : '−'}${fmtMass(Math.abs(kg), U(), d)}`;
@@ -66,6 +83,7 @@ $('#themeToggle').addEventListener('click', () => {
   state.theme = dark ? 'light' : 'dark';
   applyTheme(); save(); if (plan) renderAll();
 });
+if (framed) $('#printBtn').hidden = true;
 $('#printBtn').addEventListener('click', () => window.print());
 
 function applyUnitsToForm() {
@@ -268,8 +286,8 @@ $('#demoBtn').addEventListener('click', () => {
   form.requestSubmit();
 });
 
-$('#resetAll').addEventListener('click', () => {
-  if (!confirm('Delete your profile, plan and all logged weigh-ins from this browser?')) return;
+$('#resetAll').addEventListener('click', async () => {
+  if (!await ask('Delete all your data?', 'This removes your profile, plan and every logged weigh-in from this browser.', 'Delete everything')) return;
   localStorage.removeItem(KEY);
   location.hash = '';
   location.reload();
@@ -743,8 +761,8 @@ function renderTracker(el) {
             h('input', { type: 'file', accept: '.json,.csv,text/csv,application/json', class: 'sr-only', onchange: (e) => importLog(e, el) })),
           prog.enough ? h('button', {
             class: 'btn small', type: 'button',
-            onclick: () => {
-              if (!confirm('Restart the plan from today using your current trend weight? Your log is kept.')) return;
+            onclick: async () => {
+              if (!await ask('Re-plan from today?', 'Your plan restarts from today using your current trend weight. Your log is kept.', 'Re-plan')) return;
               state.profile = { ...state.profile, weightKg: round(prog.current, 1) };
               const lastWaist = log.filter((x) => x.waistCm).at(-1);
               if (lastWaist) state.profile.waistCm = lastWaist.waistCm;
@@ -783,10 +801,21 @@ function renderTracker(el) {
 }
 
 function download(name, text, type) {
-  const blob = new Blob([text], { type });
-  const a = h('a', { href: URL.createObjectURL(blob), download: name });
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  // Downloads are blocked in embedded viewers, so always offer the text to copy too.
+  if (!framed) {
+    const blob = new Blob([text], { type });
+    const a = h('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    return;
+  }
+  const area = h('textarea', { rows: 10, readonly: true, style: { width: '100%', fontFamily: 'ui-monospace, monospace', fontSize: '13px' } });
+  area.value = text;
+  const status = h('p', { class: 'muted small', 'aria-live': 'polite' });
+  const copy = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+    try { await navigator.clipboard.writeText(text); status.textContent = 'Copied.'; } catch { area.select(); status.textContent = 'Select the text and copy it.'; }
+  } }, 'Copy');
+  dialog({ title: name, text: 'Copy this and paste it into a file to keep it.', extra: h('div', null, area, h('div', { class: 'actions' }, copy, status)), ok: 'Done' });
 }
 function exportLog(kind) {
   const log = cleanEntries(state.log);
@@ -801,14 +830,14 @@ function importLog(ev, el) {
   const file = ev.target.files?.[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const text = String(reader.result);
       let entries = [];
       if (file.name.endsWith('.json') || text.trim().startsWith('{')) {
         const data = JSON.parse(text);
         entries = Array.isArray(data) ? data : data.log || [];
-        if (data.profile && confirm('This backup also contains a profile. Restore it too?')) {
+        if (data.profile && await ask('Restore profile too?', 'This backup also contains a profile and plan start date.', 'Restore')) {
           state.profile = data.profile; state.planStart = data.planStart || state.planStart;
           fillForm(state.profile); compute();
         }
@@ -828,9 +857,9 @@ function importLog(ev, el) {
         .map((e) => ({ date: e.date, weightKg: Number(e.weightKg), ...(e.kcal > 0 ? { kcal: Number(e.kcal) } : {}), ...(e.waistCm > 0 ? { waistCm: Number(e.waistCm) } : {}) }));
       state.log = cleanEntries([...state.log, ...valid]);
       save(); renderAll(); selectTab('tracker');
-      alert(`Imported ${valid.length} entries.`);
+      dialog({ title: 'Import complete', text: `Imported ${valid.length} entries.` });
     } catch {
-      alert('Could not read that file. Use a CSV with "date" and "weight_kg" columns, or a backup file from this app.');
+      dialog({ title: 'Could not read that file', text: 'Use a CSV with "date" and "weight_kg" columns, or a backup file from this app.' });
     }
   };
   reader.readAsText(file);
